@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portals Federation - Architecture Deep Dive</title>
+
+    <!-- === FONTS === -->
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;800&display=swap" rel="stylesheet">
+
+    <style>
+        /* ===========================================
+           CSS CUSTOM PROPERTIES (THEME)
+           Change these to change the whole look
+           =========================================== */
+        :root {
+            /* Colors */
+            --bg-dark: #0a0a0a;
+            --bg-white: #ffffff;
+            --accent-blue: #4361ee;
+            --accent-blue-light: rgba(67, 97, 238, 0.12);
+            --text-dark: #0a0a0a;
+            --text-light: #ffffff;
+            --text-muted-dark: rgba(10, 10, 10, 0.5);
+            --text-muted-light: rgba(255, 255, 255, 0.55);
+            --border-light: rgba(10, 10, 10, 0.08);
+            --border-dark: rgba(255, 255, 255, 0.08);
+
+            /* Typography — MUST use clamp() */
+            --font-display: 'Manrope', sans-serif;
+            --font-body: 'Manrope', sans-serif;
+            --title-size: clamp(2rem, 6vw, 4.5rem);
+            --h2-size: clamp(1.4rem, 3.5vw, 2.5rem);
+            --h3-size: clamp(1rem, 2vw, 1.4rem);
+            --body-size: clamp(0.75rem, 1.3vw, 1.05rem);
+            --small-size: clamp(0.6rem, 0.9vw, 0.75rem);
+            --label-size: clamp(0.55rem, 0.8vw, 0.7rem);
+
+            /* Spacing */
+            --slide-padding: clamp(1.5rem, 4vw, 4rem);
+            --content-gap: clamp(0.75rem, 2vw, 1.5rem);
+
+            /* Animation */
+            --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+            --duration-normal: 0.7s;
+        }
+
+        /* ===========================================
+           BASE STYLES
+           =========================================== */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        /* ===========================================
+           VIEWPORT FITTING: MANDATORY BASE STYLES
+           =========================================== */
+        html, body {
+            height: 100%;
+            overflow-x: hidden;
+        }
+        html {
+            scroll-snap-type: y mandatory;
+            scroll-behavior: smooth;
+        }
+        .slide {
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            scroll-snap-align: start;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            font-family: var(--font-body);
+        }
+        .slide-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            max-height: 100%;
+            overflow: hidden;
+            padding: var(--slide-padding);
+        }
+        .card, .container, .content-box {
+            max-width: min(90vw, 1000px);
+            max-height: min(80vh, 700px);
+        }
+        .feature-list, .bullet-list {
+            gap: clamp(0.4rem, 1vh, 1rem);
+        }
+        .feature-list li, .bullet-list li {
+            font-size: var(--body-size);
+            line-height: 1.4;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+            gap: clamp(0.5rem, 1.5vw, 1rem);
+        }
+        img, .image-container {
+            max-width: 100%;
+            max-height: min(50vh, 400px);
+            object-fit: contain;
+        }
+
+        /* Short viewports */
+        @media (max-height: 700px) {
+            :root {
+                --slide-padding: clamp(0.75rem, 3vw, 2rem);
+                --content-gap: clamp(0.4rem, 1.5vw, 1rem);
+                --title-size: clamp(1.25rem, 4.5vw, 2.5rem);
+                --h2-size: clamp(1rem, 3vw, 1.75rem);
+            }
+        }
+        @media (max-height: 600px) {
+            :root {
+                --slide-padding: clamp(0.5rem, 2.5vw, 1.5rem);
+                --content-gap: clamp(0.3rem, 1vw, 0.75rem);
+                --title-size: clamp(1.1rem, 4vw, 2rem);
+                --body-size: clamp(0.7rem, 1.2vw, 0.95rem);
+            }
+            .nav-dots, .keyboard-hint, .decorative { display: none; }
+        }
+        @media (max-height: 500px) {
+            :root {
+                --slide-padding: clamp(0.4rem, 2vw, 1rem);
+                --title-size: clamp(1rem, 3.5vw, 1.5rem);
+                --h2-size: clamp(0.9rem, 2.5vw, 1.25rem);
+                --body-size: clamp(0.65rem, 1vw, 0.85rem);
+            }
+        }
+        @media (max-width: 600px) {
+            :root { --title-size: clamp(1.25rem, 7vw, 2.5rem); }
+            .grid { grid-template-columns: 1fr; }
+            .split-layout { flex-direction: column !important; }
+            .split-layout .panel { width: 100% !important; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.2s !important;
+            }
+            html { scroll-behavior: auto; }
+        }
+
+        /* ===========================================
+           ELECTRIC STUDIO LAYOUT
+           Split panel design
+           =========================================== */
+
+        /* --- Title Slide --- */
+        .title-slide {
+            flex-direction: column;
+        }
+        .title-slide .top-panel {
+            flex: 1;
+            background: var(--bg-white);
+            display: flex;
+            align-items: flex-end;
+            padding: var(--slide-padding);
+            position: relative;
+        }
+        .title-slide .bottom-panel {
+            flex: 1;
+            background: var(--accent-blue);
+            display: flex;
+            align-items: flex-start;
+            padding: var(--slide-padding);
+            position: relative;
+        }
+        .title-slide h1 {
+            font-family: var(--font-display);
+            font-size: var(--title-size);
+            font-weight: 800;
+            color: var(--text-dark);
+            line-height: 1.0;
+            letter-spacing: -0.03em;
+        }
+        .title-slide .subtitle {
+            font-size: var(--body-size);
+            color: rgba(255, 255, 255, 0.85);
+            line-height: 1.6;
+            max-width: 55ch;
+        }
+
+        /* --- Content Slides (White Top / Dark Bottom or Full) --- */
+        .content-slide {
+            background: var(--bg-white);
+            flex-direction: column;
+        }
+
+        .content-slide .slide-header {
+            padding: var(--slide-padding);
+            padding-bottom: 0;
+            display: flex;
+            align-items: center;
+            gap: clamp(0.75rem, 2vw, 1.5rem);
+        }
+
+        .slide-label {
+            font-size: var(--label-size);
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.2em;
+            color: var(--accent-blue);
+        }
+
+        .slide-divider {
+            flex: 1;
+            height: 1px;
+            background: var(--border-light);
+        }
+
+        .content-slide h2 {
+            font-family: var(--font-display);
+            font-size: var(--h2-size);
+            font-weight: 800;
+            color: var(--text-dark);
+            line-height: 1.1;
+            letter-spacing: -0.02em;
+        }
+
+        .content-slide .slide-body {
+            flex: 1;
+            padding: clamp(1rem, 2vw, 1.5rem) var(--slide-padding) var(--slide-padding);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: var(--content-gap);
+            overflow: hidden;
+        }
+
+        /* --- Dark Content Slides --- */
+        .dark-slide {
+            background: var(--bg-dark);
+        }
+        .dark-slide h2 {
+            color: var(--text-light);
+        }
+        .dark-slide .slide-label {
+            color: rgba(67, 97, 238, 0.8);
+        }
+        .dark-slide .slide-divider {
+            background: var(--border-dark);
+        }
+        .dark-slide p, .dark-slide li {
+            color: var(--text-muted-light);
+        }
+
+        /* --- Problem Cards --- */
+        .problem-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: clamp(0.5rem, 1.5vw, 1rem);
+        }
+        .problem-card {
+            background: rgba(10, 10, 10, 0.03);
+            border: 1px solid var(--border-light);
+            border-radius: 10px;
+            padding: clamp(0.75rem, 2vw, 1.25rem);
+        }
+        .problem-card .card-icon {
+            font-size: clamp(0.8rem, 1.5vw, 1.2rem);
+            margin-bottom: clamp(0.25rem, 0.5vw, 0.5rem);
+            display: block;
+        }
+        .problem-card h3 {
+            font-family: var(--font-display);
+            font-size: var(--h3-size);
+            font-weight: 800;
+            color: var(--text-dark);
+            margin-bottom: clamp(0.2rem, 0.5vw, 0.4rem);
+            font-size: clamp(0.8rem, 1.5vw, 1.1rem);
+        }
+        .problem-card p {
+            font-size: var(--small-size);
+            color: var(--text-muted-dark);
+            line-height: 1.4;
+        }
+
+        /* --- Pillar Cards (on dark bg) --- */
+        .pillar-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: clamp(0.5rem, 1.5vw, 1rem);
+        }
+        .pillar-card {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-dark);
+            border-radius: 10px;
+            padding: clamp(0.75rem, 2vw, 1.25rem);
+            position: relative;
+            overflow: hidden;
+        }
+        .pillar-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: var(--accent-blue);
+        }
+        .pillar-card h3 {
+            font-family: var(--font-display);
+            font-weight: 800;
+            font-size: clamp(0.8rem, 1.4vw, 1.05rem);
+            color: var(--text-light);
+            margin-bottom: clamp(0.3rem, 0.5vw, 0.5rem);
+        }
+        .pillar-card p {
+            font-size: var(--small-size);
+            color: var(--text-muted-light);
+            line-height: 1.45;
+        }
+
+        /* --- Goal Items --- */
+        .goal-list {
+            display: flex;
+            flex-direction: column;
+            gap: clamp(0.5rem, 1.2vw, 1rem);
+            list-style: none;
+        }
+        .goal-item {
+            display: flex;
+            align-items: flex-start;
+            gap: clamp(0.5rem, 1.5vw, 1rem);
+            padding: clamp(0.6rem, 1.5vw, 1rem);
+            background: rgba(67, 97, 238, 0.06);
+            border-radius: 10px;
+            border-left: 3px solid var(--accent-blue);
+        }
+        .goal-number {
+            font-family: var(--font-display);
+            font-weight: 800;
+            font-size: clamp(1.2rem, 2.5vw, 1.8rem);
+            color: var(--accent-blue);
+            line-height: 1;
+            min-width: clamp(1.5rem, 3vw, 2.5rem);
+        }
+        .goal-text h3 {
+            font-family: var(--font-display);
+            font-weight: 800;
+            font-size: clamp(0.8rem, 1.4vw, 1.05rem);
+            color: var(--text-dark);
+            margin-bottom: clamp(0.1rem, 0.3vw, 0.25rem);
+        }
+        .goal-text p {
+            font-size: var(--small-size);
+            color: var(--text-muted-dark);
+            line-height: 1.4;
+        }
+
+        /* --- Outcomes Bar --- */
+        .outcome-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: clamp(0.5rem, 1.5vw, 1rem);
+        }
+        .outcome-card {
+            text-align: center;
+            padding: clamp(1rem, 2.5vw, 2rem) clamp(0.5rem, 1.5vw, 1rem);
+            background: var(--bg-white);
+            border-radius: 12px;
+            border: 1px solid var(--border-light);
+        }
+        .outcome-card .metric {
+            font-family: var(--font-display);
+            font-weight: 800;
+            font-size: clamp(1.4rem, 3vw, 2.2rem);
+            color: var(--accent-blue);
+            line-height: 1;
+            margin-bottom: clamp(0.25rem, 0.5vw, 0.5rem);
+        }
+        .outcome-card h3 {
+            font-family: var(--font-display);
+            font-weight: 800;
+            font-size: clamp(0.75rem, 1.2vw, 0.95rem);
+            color: var(--text-dark);
+            margin-bottom: clamp(0.15rem, 0.3vw, 0.3rem);
+        }
+        .outcome-card p {
+            font-size: var(--small-size);
+            color: var(--text-muted-dark);
+            line-height: 1.35;
+        }
+
+        /* --- Timeline (Roadmap) --- */
+        .timeline {
+            display: flex;
+            flex-direction: column;
+            gap: clamp(0.4rem, 1vw, 0.75rem);
+            position: relative;
+        }
+        .timeline::before {
+            content: '';
+            position: absolute;
+            left: clamp(0.85rem, 1.5vw, 1.1rem);
+            top: clamp(0.5rem, 1vw, 0.75rem);
+            bottom: clamp(0.5rem, 1vw, 0.75rem);
+            width: 2px;
+            background: var(--border-dark);
+        }
+        .timeline-item {
+            display: flex;
+            gap: clamp(0.75rem, 1.5vw, 1.25rem);
+            align-items: flex-start;
+        }
+        .timeline-dot {
+            width: clamp(0.6rem, 1vw, 0.8rem);
+            height: clamp(0.6rem, 1vw, 0.8rem);
+            border-radius: 50%;
+            background: var(--accent-blue);
+            flex-shrink: 0;
+            margin-top: clamp(0.3rem, 0.5vw, 0.45rem);
+            position: relative;
+            z-index: 1;
+            box-shadow: 0 0 0 4px var(--bg-dark);
+        }
+        .timeline-dot.hollow {
+            background: transparent;
+            border: 2px solid rgba(67, 97, 238, 0.5);
+        }
+        .timeline-content {
+            flex: 1;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-dark);
+            border-radius: 8px;
+            padding: clamp(0.6rem, 1.5vw, 1rem);
+        }
+        .timeline-content .phase-label {
+            font-size: var(--label-size);
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            color: var(--accent-blue);
+            margin-bottom: clamp(0.15rem, 0.3vw, 0.25rem);
+        }
+        .timeline-content h3 {
+            font-family: var(--font-display);
+            font-weight: 800;
+            font-size: clamp(0.8rem, 1.3vw, 1rem);
+            color: var(--text-light);
+            margin-bottom: clamp(0.15rem, 0.3vw, 0.3rem);
+        }
+        .timeline-content p {
+            font-size: var(--small-size);
+            color: var(--text-muted-light);
+            line-height: 1.4;
+        }
+
+        /* --- Closing Slide --- */
+        .closing-slide {
+            flex-direction: column;
+        }
+        .closing-slide .top-panel {
+            flex: 1;
+            background: var(--accent-blue);
+            display: flex;
+            align-items: flex-end;
+            padding: var(--slide-padding);
+        }
+        .closing-slide .bottom-panel {
+            flex: 1;
+            background: var(--bg-dark);
+            display: flex;
+            align-items: flex-start;
+            padding: var(--slide-padding);
+        }
+        .closing-slide h2 {
+            font-family: var(--font-display);
+            font-size: var(--title-size);
+            font-weight: 800;
+            color: var(--text-light);
+            line-height: 1.0;
+            letter-spacing: -0.03em;
+        }
+        .closing-slide .closing-text {
+            font-size: var(--body-size);
+            color: var(--text-muted-light);
+            line-height: 1.6;
+            max-width: 55ch;
+        }
+
+        /* ===========================================
+           ANIMATIONS
+           =========================================== */
+        .reveal {
+            opacity: 0;
+            transform: translateY(25px);
+            transition: opacity var(--duration-normal) var(--ease-out-expo),
+                        transform var(--duration-normal) var(--ease-out-expo);
+        }
+        .slide.visible .reveal {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        .reveal:nth-child(1) { transition-delay: 0.05s; }
+        .reveal:nth-child(2) { transition-delay: 0.12s; }
+        .reveal:nth-child(3) { transition-delay: 0.19s; }
+        .reveal:nth-child(4) { transition-delay: 0.26s; }
+        .reveal:nth-child(5) { transition-delay: 0.33s; }
+        .reveal:nth-child(6) { transition-delay: 0.40s; }
+
+        .reveal-scale {
+            opacity: 0;
+            transform: scale(0.95);
+            transition: opacity var(--duration-normal) var(--ease-out-expo),
+                        transform var(--duration-normal) var(--ease-out-expo);
+        }
+        .slide.visible .reveal-scale {
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        /* Accent bar animation */
+        .accent-bar {
+            position: absolute;
+            left: 0; top: 0;
+            width: 100%; height: 3px;
+            background: var(--bg-dark);
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 1s var(--ease-out-expo) 0.3s;
+        }
+        .slide.visible .accent-bar {
+            transform: scaleX(1);
+        }
+
+        /* --- Brand marks --- */
+        .brand-mark {
+            position: absolute;
+            top: clamp(1rem, 3vw, 2rem);
+            right: clamp(1.5rem, 4vw, 3rem);
+            font-family: var(--font-display);
+            font-weight: 800;
+            font-size: var(--label-size);
+            text-transform: uppercase;
+            letter-spacing: 0.2em;
+            color: var(--text-muted-dark);
+        }
+        .bottom-mark {
+            position: absolute;
+            bottom: clamp(1rem, 3vw, 2rem);
+            right: clamp(1.5rem, 4vw, 3rem);
+            font-family: var(--font-display);
+            font-weight: 500;
+            font-size: var(--label-size);
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            color: var(--text-muted-light);
+        }
+
+        /* ===========================================
+           PROGRESS BAR
+           =========================================== */
+        .progress-bar {
+            position: fixed;
+            top: 0; left: 0;
+            height: 3px;
+            background: var(--accent-blue);
+            z-index: 9999;
+            transition: width 0.3s ease;
+            width: 0%;
+        }
+
+        /* ===========================================
+           NAVIGATION DOTS
+           =========================================== */
+        .nav-dots {
+            position: fixed;
+            right: clamp(0.75rem, 2vw, 1.5rem);
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: clamp(0.4rem, 0.8vw, 0.6rem);
+            z-index: 9998;
+        }
+        .nav-dot {
+            width: clamp(6px, 0.6vw, 8px);
+            height: clamp(6px, 0.6vw, 8px);
+            border-radius: 50%;
+            background: rgba(67, 97, 238, 0.25);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border: none;
+            padding: 0;
+        }
+        .nav-dot.active {
+            background: var(--accent-blue);
+            transform: scale(1.4);
+        }
+        .nav-dot:hover {
+            background: var(--accent-blue);
+        }
+
+        /* ===========================================
+           INLINE EDITING
+           =========================================== */
+        .edit-hotzone {
+            position: fixed;
+            top: 0; left: 0;
+            width: 80px; height: 80px;
+            z-index: 10000;
+            cursor: pointer;
+        }
+        .edit-toggle {
+            position: fixed;
+            top: clamp(0.5rem, 1.5vw, 1rem);
+            left: clamp(0.5rem, 1.5vw, 1rem);
+            background: var(--accent-blue);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: clamp(0.4rem, 0.8vw, 0.6rem) clamp(0.6rem, 1.2vw, 1rem);
+            font-family: var(--font-body);
+            font-size: var(--small-size);
+            font-weight: 600;
+            cursor: pointer;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+            z-index: 10001;
+        }
+        .edit-toggle.show,
+        .edit-toggle.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .edit-banner {
+            position: fixed;
+            bottom: clamp(0.5rem, 1.5vw, 1rem);
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--accent-blue);
+            color: white;
+            padding: clamp(0.3rem, 0.6vw, 0.5rem) clamp(0.8rem, 1.5vw, 1.2rem);
+            border-radius: 8px;
+            font-family: var(--font-body);
+            font-size: var(--small-size);
+            font-weight: 500;
+            z-index: 10001;
+            display: none;
+        }
+        .edit-banner.visible { display: block; }
+
+        [contenteditable="true"] {
+            outline: 2px dashed var(--accent-blue);
+            outline-offset: 4px;
+            border-radius: 4px;
+        }
+
+        /* ===========================================
+           MOBILE ADJUSTMENTS
+           =========================================== */
+        @media (max-width: 600px) {
+            .problem-grid { grid-template-columns: 1fr; }
+            .pillar-grid { grid-template-columns: 1fr; }
+            .outcome-grid { grid-template-columns: 1fr; }
+            .nav-dots { display: none; }
+        }
+        @media (max-width: 900px) {
+            .pillar-grid { grid-template-columns: 1fr 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- === PROGRESS BAR === -->
+    <div class="progress-bar" id="progressBar"></div>
+
+    <!-- === NAVIGATION DOTS === -->
+    <nav class="nav-dots" id="navDots" aria-label="Slide navigation"></nav>
+
+    <!-- === INLINE EDITING UI === -->
+    <div class="edit-hotzone" id="editHotzone"></div>
+    <button class="edit-toggle" id="editToggle" title="Edit mode (E)">Edit</button>
+    <div class="edit-banner" id="editBanner">Edit mode — click any text to edit. Ctrl+S to save.</div>
+
+    <!-- ===========================================
+         SLIDE 1: TITLE
+         =========================================== -->
+    <section class="slide title-slide" data-slide="0">
+        <div class="top-panel">
+            <span class="brand-mark">Portals Platform</span>
+            <h1 class="reveal">Federated<br>Content<br>Platform</h1>
+        </div>
+        <div class="bottom-panel">
+            <div class="accent-bar"></div>
+            <p class="subtitle reveal">Evolving from a centralized content system to a distributed, resilient architecture that empowers product teams with local control and accelerates personalized experiences at scale.</p>
+            <span class="bottom-mark">Architecture Deep Dive</span>
+        </div>
+    </section>
+
+    <!-- ===========================================
+         SLIDE 2: THE PROBLEM — Legacy Limitations
+         =========================================== -->
+    <section class="slide content-slide" data-slide="1">
+        <div class="slide-header">
+            <span class="slide-label reveal">The Problem</span>
+            <div class="slide-divider reveal"></div>
+        </div>
+        <div class="slide-body">
+            <h2 class="reveal">Centralized Architecture Bottlenecks</h2>
+            <div class="problem-grid">
+                <div class="problem-card reveal-scale" style="transition-delay: 0.15s">
+                    <span class="card-icon">01</span>
+                    <h3>Architectural Fragility</h3>
+                    <p>A centralized single point of failure reduced overall system resilience across the application.</p>
+                </div>
+                <div class="problem-card reveal-scale" style="transition-delay: 0.25s">
+                    <span class="card-icon">02</span>
+                    <h3>Integration Friction</h3>
+                    <p>High overhead for data onboarding, service integration, and rigid UI extensibility.</p>
+                </div>
+                <div class="problem-card reveal-scale" style="transition-delay: 0.35s">
+                    <span class="card-icon">03</span>
+                    <h3>Security Constraints</h3>
+                    <p>Risks from a single system accessing a broad scope of sensitive PII data.</p>
+                </div>
+                <div class="problem-card reveal-scale" style="transition-delay: 0.45s">
+                    <span class="card-icon">04</span>
+                    <h3>Steep Learning Curve</h3>
+                    <p>New engineers face difficulties adopting the specialized tech stack for custom experiences.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===========================================
+         SLIDE 3: THE SOLUTION — Federation Pillars
+         =========================================== -->
+    <section class="slide content-slide dark-slide" data-slide="2">
+        <div class="slide-header">
+            <span class="slide-label reveal">The Solution</span>
+            <div class="slide-divider reveal"></div>
+        </div>
+        <div class="slide-body">
+            <h2 class="reveal">Distributed Member Experience Platform</h2>
+            <div class="pillar-grid">
+                <div class="pillar-card reveal-scale" style="transition-delay: 0.15s">
+                    <h3>Cross-Runtime Bridge</h3>
+                    <p>Reuse existing Scala-based rule engine within Node.js applications through a sophisticated Node.js / Rust / JVM bridge architecture.</p>
+                </div>
+                <div class="pillar-card reveal-scale" style="transition-delay: 0.25s">
+                    <h3>Standard Content Contract</h3>
+                    <p>Unified content contract encapsulating domain-specific context as recommendation parameters. Supports richer data types per content item.</p>
+                </div>
+                <div class="pillar-card reveal-scale" style="transition-delay: 0.35s">
+                    <h3>Generic Service Contract</h3>
+                    <p>Decouples surface logic from domain implementations. Product teams build beyond standard views, maximizing performance via local fan-out.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===========================================
+         SLIDE 4: PROJECT GOALS
+         =========================================== -->
+    <section class="slide content-slide" data-slide="3">
+        <div class="slide-header">
+            <span class="slide-label reveal">Goals</span>
+            <div class="slide-divider reveal"></div>
+        </div>
+        <div class="slide-body">
+            <h2 class="reveal">Resilience and Scale</h2>
+            <ul class="goal-list">
+                <li class="goal-item reveal" style="transition-delay: 0.15s">
+                    <span class="goal-number">1</span>
+                    <div class="goal-text">
+                        <h3>Federated Adoption</h3>
+                        <p>Integrate GraphQL services with the Federated SDK via a dedicated Bridge API for incremental migration from the centralized service.</p>
+                    </div>
+                </li>
+                <li class="goal-item reveal" style="transition-delay: 0.25s">
+                    <span class="goal-number">2</span>
+                    <div class="goal-text">
+                        <h3>Next Gen Recommendation Engine</h3>
+                        <p>Enable co-ranking of heterogeneous content — merging financial offers with educational stories in a feed with nested groups.</p>
+                    </div>
+                </li>
+                <li class="goal-item reveal" style="transition-delay: 0.35s">
+                    <span class="goal-number">3</span>
+                    <div class="goal-text">
+                        <h3>Operational Efficiency</h3>
+                        <p>Product teams manage their own content and targeting logic without requiring changes or deployments to the GraphQL service.</p>
+                    </div>
+                </li>
+            </ul>
+        </div>
+    </section>
+
+    <!-- ===========================================
+         SLIDE 5: BUSINESS OUTCOMES
+         =========================================== -->
+    <section class="slide content-slide" data-slide="4">
+        <div class="slide-header">
+            <span class="slide-label reveal">Impact</span>
+            <div class="slide-divider reveal"></div>
+        </div>
+        <div class="slide-body">
+            <h2 class="reveal">Expected Business Outcomes</h2>
+            <div class="outcome-grid">
+                <div class="outcome-card reveal-scale" style="transition-delay: 0.15s">
+                    <div class="metric">Faster</div>
+                    <h3>Performance</h3>
+                    <p>Decreased latency by reducing round-trips to the legacy Template Manager.</p>
+                </div>
+                <div class="outcome-card reveal-scale" style="transition-delay: 0.25s">
+                    <div class="metric">Resilient</div>
+                    <h3>Reliability</h3>
+                    <p>Eliminated centralized CMS as single point of failure. Front-door operates in degraded mode gracefully.</p>
+                </div>
+                <div class="outcome-card reveal-scale" style="transition-delay: 0.35s">
+                    <div class="metric">Independent</div>
+                    <h3>Agility</h3>
+                    <p>Vertical teams launch new features independently of the core Platform team's release cycle.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===========================================
+         SLIDE 6: MIGRATION ROADMAP
+         =========================================== -->
+    <section class="slide content-slide dark-slide" data-slide="5">
+        <div class="slide-header">
+            <span class="slide-label reveal">Roadmap</span>
+            <div class="slide-divider reveal"></div>
+        </div>
+        <div class="slide-body">
+            <h2 class="reveal">Migration Phases</h2>
+            <div class="timeline">
+                <div class="timeline-item reveal" style="transition-delay: 0.15s">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-content">
+                        <span class="phase-label">Phase 1</span>
+                        <h3>Bridge API and Local Orchestration</h3>
+                        <p>Enable experiences to render content locally. Bridge API returns partially compiled feeds; system resolves views and hydrates data locally. Fixed memory leak in the Node.js / Rust / JVM bridge.</p>
+                    </div>
+                </div>
+                <div class="timeline-item reveal" style="transition-delay: 0.25s">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-content">
+                        <span class="phase-label">Phase 2</span>
+                        <h3>Recommendation Engine Integration</h3>
+                        <p>Convert surface configurations into "group of groups" logic for dynamic content placement optimization. Dark traffic testing for safe parity verification.</p>
+                    </div>
+                </div>
+                <div class="timeline-item reveal" style="transition-delay: 0.35s">
+                    <div class="timeline-dot hollow"></div>
+                    <div class="timeline-content">
+                        <span class="phase-label">Phase 3</span>
+                        <h3>Product Enablement</h3>
+                        <p>Onboard vertical teams as federated content providers. Federation SDK passes domain context without re-serialization — contract-agnostic, minimal deployments.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===========================================
+         SLIDE 7: CLOSING
+         =========================================== -->
+    <section class="slide closing-slide" data-slide="6">
+        <div class="top-panel">
+            <h2 class="reveal">From Centralized<br>to Federated</h2>
+        </div>
+        <div class="bottom-panel">
+            <p class="closing-text reveal">Empowering product teams with local control, boosting system resilience, and accelerating delivery of personalized experiences across the application.</p>
+            <span class="bottom-mark">Portals Federation</span>
+        </div>
+    </section>
+
+    <!-- ===========================================
+       PRESENTATION CONTROLLER
+       =========================================== -->
+    <script>
+        /* === SLIDE PRESENTATION CLASS === */
+        class SlidePresentation {
+            constructor() {
+                this.slides = document.querySelectorAll('.slide');
+                this.currentSlide = 0;
+                this.isScrolling = false;
+
+                this.setupIntersectionObserver();
+                this.setupKeyboardNav();
+                this.setupTouchNav();
+                this.setupWheelNav();
+                this.setupProgressBar();
+                this.setupNavDots();
+            }
+
+            /* Intersection Observer for scroll-triggered animations */
+            setupIntersectionObserver() {
+                const observer = new IntersectionObserver((entries) => {
+                    entries.forEach(entry => {
+                        if (entry.isIntersecting) {
+                            entry.target.classList.add('visible');
+                            const index = parseInt(entry.target.dataset.slide);
+                            if (!isNaN(index)) {
+                                this.currentSlide = index;
+                                this.updateNavDots();
+                                this.updateProgressBar();
+                            }
+                        }
+                    });
+                }, { threshold: 0.4 });
+
+                this.slides.forEach(slide => observer.observe(slide));
+            }
+
+            /* Keyboard: arrows, space, page up/down */
+            setupKeyboardNav() {
+                document.addEventListener('keydown', (e) => {
+                    if (e.target.getAttribute('contenteditable')) return;
+                    switch(e.key) {
+                        case 'ArrowDown':
+                        case 'ArrowRight':
+                        case ' ':
+                        case 'PageDown':
+                            e.preventDefault();
+                            this.goToSlide(this.currentSlide + 1);
+                            break;
+                        case 'ArrowUp':
+                        case 'ArrowLeft':
+                        case 'PageUp':
+                            e.preventDefault();
+                            this.goToSlide(this.currentSlide - 1);
+                            break;
+                        case 'Home':
+                            e.preventDefault();
+                            this.goToSlide(0);
+                            break;
+                        case 'End':
+                            e.preventDefault();
+                            this.goToSlide(this.slides.length - 1);
+                            break;
+                    }
+                });
+            }
+
+            /* Touch/swipe support */
+            setupTouchNav() {
+                let startY = 0;
+                document.addEventListener('touchstart', (e) => {
+                    startY = e.touches[0].clientY;
+                }, { passive: true });
+                document.addEventListener('touchend', (e) => {
+                    const diff = startY - e.changedTouches[0].clientY;
+                    if (Math.abs(diff) > 50) {
+                        this.goToSlide(this.currentSlide + (diff > 0 ? 1 : -1));
+                    }
+                }, { passive: true });
+            }
+
+            /* Mouse wheel with debounce */
+            setupWheelNav() {
+                document.addEventListener('wheel', (e) => {
+                    if (this.isScrolling) return;
+                    this.isScrolling = true;
+                    if (e.deltaY > 30) {
+                        this.goToSlide(this.currentSlide + 1);
+                    } else if (e.deltaY < -30) {
+                        this.goToSlide(this.currentSlide - 1);
+                    }
+                    setTimeout(() => { this.isScrolling = false; }, 800);
+                }, { passive: true });
+            }
+
+            /* Progress bar */
+            setupProgressBar() {
+                this.progressBar = document.getElementById('progressBar');
+                this.updateProgressBar();
+            }
+            updateProgressBar() {
+                if (!this.progressBar) return;
+                const pct = ((this.currentSlide + 1) / this.slides.length) * 100;
+                this.progressBar.style.width = pct + '%';
+            }
+
+            /* Navigation dots */
+            setupNavDots() {
+                const container = document.getElementById('navDots');
+                if (!container) return;
+                this.slides.forEach((_, i) => {
+                    const dot = document.createElement('button');
+                    dot.classList.add('nav-dot');
+                    dot.setAttribute('aria-label', `Go to slide ${i + 1}`);
+                    if (i === 0) dot.classList.add('active');
+                    dot.addEventListener('click', () => this.goToSlide(i));
+                    container.appendChild(dot);
+                });
+                this.navDotElements = container.querySelectorAll('.nav-dot');
+            }
+            updateNavDots() {
+                if (!this.navDotElements) return;
+                this.navDotElements.forEach((dot, i) => {
+                    dot.classList.toggle('active', i === this.currentSlide);
+                });
+            }
+
+            /* Navigate to slide */
+            goToSlide(index) {
+                if (index < 0 || index >= this.slides.length) return;
+                this.currentSlide = index;
+                this.slides[index].scrollIntoView({ behavior: 'smooth' });
+                this.updateNavDots();
+                this.updateProgressBar();
+            }
+        }
+
+        /* === INLINE EDITOR === */
+        class InlineEditor {
+            constructor() {
+                this.isActive = false;
+                this.editToggle = document.getElementById('editToggle');
+                this.editBanner = document.getElementById('editBanner');
+                this.storageKey = 'portals-federation-deck-edits';
+
+                this.setupHotzone();
+                this.setupKeyboard();
+                this.setupSaveShortcut();
+                this.loadEdits();
+            }
+
+            /* Hotzone hover with 400ms grace period */
+            setupHotzone() {
+                const hotzone = document.getElementById('editHotzone');
+                let hideTimeout = null;
+
+                hotzone.addEventListener('mouseenter', () => {
+                    clearTimeout(hideTimeout);
+                    this.editToggle.classList.add('show');
+                });
+                hotzone.addEventListener('mouseleave', () => {
+                    hideTimeout = setTimeout(() => {
+                        if (!this.isActive) this.editToggle.classList.remove('show');
+                    }, 400);
+                });
+                this.editToggle.addEventListener('mouseenter', () => {
+                    clearTimeout(hideTimeout);
+                });
+                this.editToggle.addEventListener('mouseleave', () => {
+                    hideTimeout = setTimeout(() => {
+                        if (!this.isActive) this.editToggle.classList.remove('show');
+                    }, 400);
+                });
+                hotzone.addEventListener('click', () => this.toggleEditMode());
+                this.editToggle.addEventListener('click', () => this.toggleEditMode());
+            }
+
+            /* E key to toggle */
+            setupKeyboard() {
+                document.addEventListener('keydown', (e) => {
+                    if ((e.key === 'e' || e.key === 'E') && !e.target.getAttribute('contenteditable')) {
+                        this.toggleEditMode();
+                    }
+                });
+            }
+
+            /* Ctrl+S to save */
+            setupSaveShortcut() {
+                document.addEventListener('keydown', (e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                        e.preventDefault();
+                        this.saveEdits();
+                    }
+                });
+            }
+
+            toggleEditMode() {
+                this.isActive = !this.isActive;
+                this.editToggle.classList.toggle('active', this.isActive);
+                this.editToggle.textContent = this.isActive ? 'Done' : 'Edit';
+                this.editBanner.classList.toggle('visible', this.isActive);
+
+                const editableElements = document.querySelectorAll('h1, h2, h3, p, span.slide-label, span.phase-label, .metric');
+                editableElements.forEach(el => {
+                    if (el.closest('.edit-toggle') || el.closest('.edit-banner') || el.closest('.nav-dots')) return;
+                    el.contentEditable = this.isActive ? 'true' : 'false';
+                });
+
+                if (!this.isActive) {
+                    this.saveEdits();
+                }
+            }
+
+            saveEdits() {
+                const edits = {};
+                document.querySelectorAll('[contenteditable="true"]').forEach((el, i) => {
+                    edits[`el-${i}`] = el.innerHTML;
+                });
+                localStorage.setItem(this.storageKey, JSON.stringify(edits));
+            }
+
+            loadEdits() {
+                const saved = localStorage.getItem(this.storageKey);
+                if (!saved) return;
+                try {
+                    const edits = JSON.parse(saved);
+                    const editableElements = document.querySelectorAll('h1, h2, h3, p, span.slide-label, span.phase-label, .metric');
+                    editableElements.forEach((el, i) => {
+                        if (el.closest('.edit-toggle') || el.closest('.edit-banner') || el.closest('.nav-dots')) return;
+                        if (edits[`el-${i}`]) {
+                            el.innerHTML = edits[`el-${i}`];
+                        }
+                    });
+                } catch (e) {
+                    /* ignore parse errors */
+                }
+            }
+        }
+
+        /* === INITIALIZE === */
+        const presentation = new SlidePresentation();
+        const editor = new InlineEditor();
+    </script>
+
+</body>
+</html>
